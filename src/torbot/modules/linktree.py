@@ -1,13 +1,17 @@
 """
 Module is used for analyzing link relationships
 """
+import csv
 import http.client
-import os
 import json
-import httpx
-import validators
 import logging
+import os
+import re
+from typing import Optional
+
+import httpx
 import phonenumbers
+import validators
 
 from urllib import parse
 from tabulate import tabulate
@@ -84,31 +88,59 @@ class LinkTree(Tree):
                 self._append_node(id=child, parent_id=url)
                 self._build_tree(url=child, depth=depth)
 
-    def _get_tree_file_name(self) -> str:
+    def _sanitize_filename(self, name: str) -> str:
+        """Replace characters that are invalid in file names."""
+        return re.sub(r'[<>:"/\\|?*]', "_", name).strip() or "output"
+
+    def _get_tree_file_name(self, output_dir: Optional[str] = None) -> str:
         root_id = self.root
         root_node = self.get_node(root_id)
         if root_node is None:
             raise Exception("no root node can be found.")
+        base_dir = output_dir if output_dir is not None else project_root_directory
+        safe_tag = self._sanitize_filename(root_node.tag)
+        return os.path.join(base_dir, f"{safe_tag} - Depth {self._depth}")
 
-        return os.path.join(
-            project_root_directory, f"{root_node.tag} - Depth {self._depth}"
-        )
-
-    def save(self) -> None:
+    def save(self, output_dir: Optional[str] = None) -> None:
         """
-        Saves the tree to the current working directory under the given file name.
+        Saves the tree to the given output directory (or project root) under the given file name.
         """
-        file_name = self._get_tree_file_name()
+        file_name = self._get_tree_file_name(output_dir)
+        if output_dir is not None:
+            os.makedirs(output_dir, exist_ok=True)
         self.save2file(f"{file_name}.txt")
 
-    def saveJSON(self) -> None:
+    def saveJSON(self, output_dir: Optional[str] = None) -> None:
         """
-        Saves the tree to the current working directory under the given file name in JSON.
+        Saves the tree to the given output directory (or project root) in JSON.
         """
         json_data = self._to_json()
-        file_name = self._get_tree_file_name()
-        with open(f"{file_name}.json", "w+") as f:
+        file_name = self._get_tree_file_name(output_dir)
+        os.makedirs(os.path.dirname(file_name), exist_ok=True)
+        with open(f"{file_name}.json", "w+", encoding="utf-8") as f:
             f.write(json_data)
+
+    def saveCSV(self, output_dir: Optional[str] = None) -> None:
+        """
+        Saves the tree nodes to the given output directory (or project root) in CSV format.
+        """
+        file_name = self._get_tree_file_name(output_dir)
+        os.makedirs(os.path.dirname(file_name), exist_ok=True)
+        path = f"{file_name}.csv"
+        headers = ["Title", "URL", "Status", "Phone Numbers", "Emails", "Category"]
+        with open(path, "w+", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(headers)
+            for node in self.all_nodes_itr():
+                row = [
+                    node.tag,
+                    node.identifier,
+                    node.data.status,
+                    "; ".join(node.data.numbers) if node.data.numbers else "",
+                    "; ".join(node.data.emails) if node.data.emails else "",
+                    node.data.classification or "",
+                ]
+                writer.writerow(row)
 
     def _to_json(self) -> str:
         json_data = self.to_json()

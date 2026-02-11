@@ -181,7 +181,7 @@ def get_dot_svn(client: httpx.Client, target: str, response: str) -> None:
     cprint("[*]Checking for .svn folder", "yellow")
     url = target
     target = "{0.scheme}://{0.netloc}/".format(urlsplit(url))
-    resp = httpx.get(target + "/.svn/entries", proxies="socks5://127.0.0.1:9050")
+    resp = httpx.get(target + "/.svn/entries", proxy="socks5://127.0.0.1:9050")
     if not resp.text.__contains__("404"):
         cprint("Alert!", "red")
         cprint(".SVN folder exposed publicly", "red")
@@ -199,7 +199,7 @@ def get_dot_htaccess(client: httpx.Client, target: str, response: str) -> None:
     cprint("[*]Checking for .htaccess", "yellow")
     url = target
     target = "{0.scheme}://{0.netloc}/".format(urlsplit(url))
-    resp = httpx.get(target + "/.htaccess", proxies="socks5://127.0.0.1:9050")
+    resp = httpx.get(target + "/.htaccess", proxy="socks5://127.0.0.1:9050")
     if resp.text.__contains__("403"):
         cprint("403 Forbidden", "blue")
     elif not resp.text.__contains__("404") or resp.text.__contains__("500"):

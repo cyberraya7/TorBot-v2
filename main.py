@@ -4,7 +4,27 @@ import os
 import argparse
 import sys
 import logging
-import toml
+
+# Re-run with project venv if present (avoids "No module named 'httpx'" on Kali)
+_script_dir = os.path.dirname(os.path.abspath(__file__))
+_venv_python = os.path.join(_script_dir, ".venv", "bin", "python")
+if os.path.isfile(_venv_python) and not sys.executable.startswith(os.path.join(_script_dir, ".venv")):
+    os.execv(_venv_python, [_venv_python] + sys.argv)
+
+try:
+    import tomllib
+    def _load_toml(path):
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+except ImportError:
+    import toml
+    def _load_toml(path):
+        with open(path, "r") as f:
+            return toml.load(f)
+
+# Allow importing torbot from src when running main.py from project root
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
+
 import httpx
 
 from torbot.modules.api import get_ip
@@ -82,7 +102,7 @@ def run(arg_parser: argparse.ArgumentParser, version: str) -> None:
     socks5_port = str(args.port)
     socks5_proxy = f"socks5://{socks5_host}:{socks5_port}"
     with httpx.Client(
-        timeout=60, proxies=socks5_proxy if not args.disable_socks5 else None
+        timeout=60, proxy=socks5_proxy if not args.disable_socks5 else None
     ) as client:
         # print header and IP address if not set to quiet
         if not args.quiet:
@@ -95,11 +115,16 @@ def run(arg_parser: argparse.ArgumentParser, version: str) -> None:
         tree = LinkTree(url=args.url, depth=args.depth, client=client)
         tree.load()
 
-        # save data if desired
-        if args.save == "tree":
-            tree.save()
-        elif args.save == "json":
-            tree.saveJSON()
+        # save data if desired (into output/ folder)
+        if args.save:
+            output_dir = os.path.join(_script_dir, "output")
+            os.makedirs(output_dir, exist_ok=True)
+            if args.save == "tree":
+                tree.save(output_dir=output_dir)
+            elif args.save == "json":
+                tree.saveJSON(output_dir=output_dir)
+            elif args.save == "csv":
+                tree.saveCSV(output_dir=output_dir)
 
         # always print something, table is the default
         if args.visualize == "table" or not args.visualize:
@@ -130,7 +155,10 @@ def set_arguments() -> argparse.ArgumentParser:
     )
     parser.add_argument("--port", type=int, help="Port for SOCKS5 proxy", default=9050)
     parser.add_argument(
-        "--save", type=str, choices=["tree", "json"], help="Save results in a file"
+        "--save",
+        type=str,
+        choices=["tree", "json", "csv"],
+        help="Save results into output/ folder (tree: .txt, json: .json, csv: .csv)",
     )
     parser.add_argument(
         "--visualize",
@@ -167,9 +195,8 @@ if __name__ == "__main__":
         arg_parser = set_arguments()
         config_file_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pyproject.toml")
         try:
-            with open(config_file_path, "r") as f:
-                data = toml.load(f)
-                version = data["project"]["version"]
+            data = _load_toml(config_file_path)
+            version = data["project"]["version"]
         except Exception as e:
             raise Exception("unable to find version from pyproject.toml.\n", e)
 
